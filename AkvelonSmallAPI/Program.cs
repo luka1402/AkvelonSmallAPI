@@ -1,14 +1,18 @@
-using AkvelonSmallAPI.src.Application.Dtos;
+﻿using AkvelonSmallAPI.src.Application.Dtos;
 using AkvelonSmallAPI.src.Application.Interfaces;
 using AkvelonSmallAPI.src.Application.Services;
 using AkvelonSmallAPI.src.Application.Validators;
 using AkvelonSmallAPI.src.Infrastructure;
+using AkvelonSmallAPI.src.Infrastructure.Grpc.Server;
 using FluentValidation;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.Services.AddGrpc();
+
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
@@ -22,6 +26,21 @@ builder.Services.AddScoped<IPostService, PostService>();
 builder.Services.AddScoped<IValidator<CreatePersonDto>, CreatePersonDtoValidator>();
 builder.Services.AddScoped<IValidator<CreatePostDto>,  PostValidator>();
 builder.Services.AddScoped<IValidator<AssignPostDto>, AssignPostDtoValidator>();
+
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    // REST + Swagger → HTTP/1.1 + HTTPS
+    options.ListenLocalhost(5297, o => o.Protocols = HttpProtocols.Http1);
+    options.ListenLocalhost(7046, o => o.Protocols = HttpProtocols.Http1);
+
+    // gRPC → HTTP/2 + HTTPS
+    options.ListenLocalhost(5001, o =>
+    {
+        o.Protocols = HttpProtocols.Http2;
+        o.UseHttps();
+    });
+});
 
 var app = builder.Build();
 
@@ -53,7 +72,7 @@ app.MapPost("/persons", async (
     }
 });
 
-
+app.MapGrpcService<UserGrpcService>();
 app.MapGet("/persons", async (IPersonService personService) =>
 {
     var persons = await personService.GetAllWithPostsAsync();
@@ -65,7 +84,6 @@ app.MapGet("/persons/{id}", async (int id, IPersonService personService) =>
     var person = await personService.GetByIdWithPostsAsync(id);
     return person is not null ? Results.Ok(person) : Results.NotFound();
 });
-
 
 app.MapPost("/posts", async (
     CreatePostDto dto,
@@ -87,7 +105,6 @@ app.MapPost("/posts", async (
     }
 });
 
-
 app.MapGet("/posts", async (IUnitOfWork uow) =>
 {
     var posts = await uow.Posts.GetAllAsync();
@@ -99,7 +116,6 @@ app.MapGet("/posts", async (IUnitOfWork uow) =>
 
     return Results.Ok(postDtos);
 });
-
 
 app.MapGet("/posts/{id}", async (int id, IUnitOfWork uow) =>
 {
@@ -115,8 +131,6 @@ app.MapGet("/posts/{id}", async (int id, IUnitOfWork uow) =>
 
     return Results.Ok(postDto);
 });
-
-
 
 app.MapPost("/assign-post", async (
     AssignPostDto dto,
@@ -137,5 +151,6 @@ app.MapPost("/assign-post", async (
         return Results.BadRequest(ex.Message);
     }
 });
+
 
 app.Run();
